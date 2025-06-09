@@ -1,0 +1,3 @@
+from ghcr.io/insight-platform/savant-deepstream:latest
+
+RUN python -m pip install statsd~=4.0
