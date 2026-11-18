@@ -33,7 +33,7 @@ parameters:
               position: TopLeftInside
               margin_x: 0
               margin_y: 0
-      LPDNet:
+      lpd:
         lpd:
           bbox:
             border_color: '0000FFFF'  # Blue
@@ -50,40 +50,67 @@ parameters:
   send_stats: True
   batch_size: 1
 
+  vehicle_labels: [Car, motorcycle, bus, truck]
+
+
+  # proxy object created for every detected vehicle, see create_vehicle_roi.py.
+  # the element_name must be a dot-free base name: it forms the model part of the
+  # object's fully qualified name (create_vehicle_roi.vehicle) used as the LPD input
+  vehicle_roi:
+    element_name: create_vehicle_roi
+    label: vehicle
+  
+  default_yolo_converter:
+    module: savant.converter.yolo
+    class_name: TensorToBBoxConverter
+    kwargs:
+      confidence_threshold: 0.25
+      nms_iou_threshold: 0.45
+      top_k: 300
+
+  default_yolo_selector:
+    module: savant.selector.detector
+    class_name: MinMaxSizeBBoxSelector
+    kwargs:
+      min_width: 30
+      min_height: 30
+
 pipeline:
   elements:
     - element: nvinfer@detector
       name: yolov8n
       model:
         remote:
-          url: s3://savant-data/models/yolov8n/yolov8n_000bcd6.zip
-          checksum_url: s3://savant-data/models/yolov8n/yolov8n_000bcd6.md5
+          url: s3://savant-data/models/yolov11s/yolov11s.zip
+          checksum_url: s3://savant-data/models/yolov11s/yolov11s.md5
           parameters:
-            endpoint: https://eu-central-1.linodeobjects.com
+            endpoint: https://eu-central-1.linodeobjects.com              
         format: onnx
-        model_file: yolov8n.onnx
+        model_file: yolov11s.onnx
         batch_size: ${parameters.batch_size}
         input:
-          shape: [3, 640, 640]  # TODO: use [3, 384, 640]
-          maintain_aspect_ratio: true
+          shape: [3, 640, 640]
           scale_factor: 0.0039215697906911373
+          maintain_aspect_ratio: true
+          symmetric_padding: true
         output:
-          layer_names: [boxes, scores, classes]
-          converter:
-            module: savant.converter.yolo
-            class_name: TensorToBBoxConverter
-            kwargs:
-              confidence_threshold: 0.6
-              top_k: 100
+          layer_names: [output0]
+          num_detected_classes: 80  # required for YOLOv11
+          converter: ${parameters.default_yolo_converter}
+          # every COCO vehicle type gets its own label, see parameters.vehicle_labels
           objects:
-            - class_id: ${parameters.detected_object.id}
-              label: ${parameters.detected_object.label}
-              selector:
-                kwargs:
-                  confidence_threshold: 0.6
-                  nms_iou_threshold: 0.5
-                  min_width: 30
-                  min_height: 40
+            - class_id: 2
+              label: Car
+              selector: ${parameters.default_yolo_selector}
+            - class_id: 3
+              label: motorcycle
+              selector: ${parameters.default_yolo_selector}
+            - class_id: 5
+              label: bus
+              selector: ${parameters.default_yolo_selector}
+            - class_id: 7
+              label: truck
+              selector: ${parameters.default_yolo_selector}
       # tracker
     - element: nvtracker
       properties:
@@ -93,21 +120,27 @@ pipeline:
         tracker-height: 384
         display-tracking-id: 0
 
+
+    # add a proxy "vehicle" child object to each detected vehicle;
+    # it is used as the input object for the LPD model
+    - element: pyfunc
+      module: traffic_analizer.create_vehicle_roi
+      class_name: CreateVehicleROI
+
     # LPD https://catalog.ngc.nvidia.com/orgs/nvidia/teams/tao/models/lpdnet
     - element: nvinfer@detector
-      name: LPDNet
+      name: lpd
       model:
         remote:
-          url: s3://savant-data/models/lpdnet/lpdnet_v2.2.zip
-          checksum_url: s3://savant-data/models/lpdnet/lpdnet_v2.2.md5
+          url: s3://savant-data/models/lpdnet/lpdnet_pruned_v2.3.1.zip
+          checksum_url: s3://savant-data/models/lpdnet/lpdnet_pruned_v2.3.1.md5
           parameters:
             endpoint: https://eu-central-1.linodeobjects.com
-        format: onnx
         model_file: LPDNet_usa_pruned_tao5.onnx
         batch_size: 16
         input:
-          object: yolov8n.Car
-          layer_name: input_1
+          object: ${parameters.vehicle_roi.element_name}.${parameters.vehicle_roi.label}
+          layer_name: input_1:0
           shape: [3, 480, 640]
           scale_factor: 0.0039215697906911373
         output:
@@ -120,115 +153,119 @@ pipeline:
                 kwargs:
                   confidence_threshold: 0.1
                   nms_iou_threshold: 0.5
-                  min_width: 25
-                  min_height: 18
+                  min_width: 24
+                  min_height: 16
 
-    # LPR https://catalog.ngc.nvidia.com/orgs/nvidia/teams/tao/models/lprnet
-    - element: nvinfer@classifier
-      name: LPRNet
+    # OCR
+    - element: nvinfer@attribute_model
+      name: lpr
       model:
         remote:
-          url: s3://savant-data/models/nvidia_license_plate_recognition/lpr_usa.zip
-          checksum_url: s3://savant-data/models/nvidia_license_plate_recognition/lpr_usa.md5
+          url: s3://savant-data/models/nvidia_ocrnet/ocrnet-vit.zip
+          checksum_url: s3://savant-data/models/nvidia_ocrnet/ocrnet-vit.md5
           parameters:
             endpoint: https://eu-central-1.linodeobjects.com
-        format: etlt
-        model_file: us_lprnet_baseline18_deployable.etlt
-        tlt_model_key: nvidia_tlt
-        precision: fp16
+        format: onnx
+        model_file: ocrnet-vit.onnx
         batch_size: 16
         input:
-          object: LPDNet.lpd
-          layer_name: input_1
-          shape: [3, 48, 96]
-          scale_factor: 0.00392156862745098
+          object: lpd.lpd
+          shape: [1, 64, 200]
+          color_format: gray
+          scale_factor: 0.00784313
+          offsets: [127.5]
         output:
-          layer_names: [tf_op_layer_ArgMax, tf_op_layer_Max]
+          layer_names: [output_id, output_prob]
           converter:
-            module: traffic_analizer.lprnet_converter
-            class_name: LPRNetOutputConverter
+            module: traffic_analizer.ocrnet_converter
+            class_name: OCRNetVITOutputConverter
+            kwargs:
+              confidence_threshold: 0.1
           attributes:
             - name: lpr
-              threshold: 0.1
 
-    # Car Color classifier
-    - element: nvinfer@classifier
-      name: Secondary_CarColor
+    # Car Make (brand) classifier - custom multi-head make/model model (timm ResNeSt).
+    # Model dir: ${oc.env:MODEL_PATH}/mm_classifier.
+    # The source model.onnx has two outputs (output_1=1026 make+model, output_2=116 brand);
+    # make_model.onnx is a single-output export keeping only the brand head (output_2),
+    # so it can be used as a plain Classification Unit with DeepStream-native softmax/argmax.
+    # - element: nvinfer@classifier
+    #   name: mm_classifier
+    #   model:
+    #     format: onnx
+    #     local_path: ${oc.env:MODEL_PATH}/mm_classifier
+    #     model_file: make_model.onnx
+    #     label_file: labels.txt
+    #     batch_size: 1
+    #     precision: fp16
+    #     input:
+    #       object: yolov8n.Car
+    #       layer_name: input
+    #       shape: [3, 448, 448]
+    #       maintain_aspect_ratio: false
+    #       symmetric_padding: false
+    #       # Albumentations A.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]) + ToTensorV2 (x/255).
+    #       # DeepStream: net = scale_factor * (pixel - offsets), pixel in 0..255 RGB.
+    #       # offsets = mean*255; scale_factor = 1/(std*255) ~= 1/58.3 (single-scale ImageNet approx).
+    #       color_format: rgb
+    #       offsets: [123.675, 116.28, 103.53]
+    #       scale_factor: 0.017143
+    #       object_min_width: 224
+    #       object_min_height: 224
+    #     output:
+    #       layer_names: [output_2]
+    #       attributes:
+    #         - name: car_make
+    #           threshold: 0.2
+
+    # Car Model (make+model) classifier - same backbone, model head only.
+    # model_model.onnx is a single-output export keeping output_1 (1026 make+model logits).
+    # As an attribute_model + pass-through converter it emits raw logits per car
+    # (network-type=custom + output-tensor-meta=1); ModelLogitSmoothing then averages
+    # them per track id and produces the final car_model label.
+
+    - element: nvinfer@attribute_model
+      name: mm_model
       model:
-        format: caffe
-        remote:
-          url: s3://savant-data/models/Secondary_CarColor/Secondary_CarColor.zip
-          checksum_url: s3://savant-data/models/Secondary_CarColor/Secondary_CarColor.md5
-          parameters:
-            endpoint: https://eu-central-1.linodeobjects.com
-        model_file: resnet18.caffemodel
-        mean_file: mean.ppm
-        label_file: labels.txt
-        precision: int8
-        int8_calib_file: cal_trt.bin
-        batch_size: 16
+        format: onnx
+        local_path: ${oc.env:MODEL_PATH}/mm_classifier
+        model_file: model_model.onnx
+        batch_size: 1
+        precision: fp16
         input:
           object: yolov8n.Car
-          object_min_width: 64
-          object_min_height: 64
-          color_format: bgr
+          layer_name: input
+          shape: [3, 448, 448]
+          maintain_aspect_ratio: true
+          symmetric_padding: true
+          color_format: rgb
+          offsets: [123.675, 116.28, 103.53]
+          scale_factor: 0.017143
+          object_min_width: 448
+          object_min_height: 448
         output:
-          layer_names: [ predictions/Softmax ]
+          layer_names: [output_1]
+          converter:
+            module: traffic_analizer.model_logits_converter
+            class_name: ModelLogitsConverter
+            kwargs:
+              attr_name: car_model_logits
           attributes:
-            - name: car_color
-              threshold: 0.51
-    # Car Make classifier
-    - element: nvinfer@classifier
-      name: Secondary_CarMake
-      model:
-        format: caffe
-        remote:
-          url: s3://savant-data/models/Secondary_CarMake/Secondary_CarMake.zip
-          checksum_url: s3://savant-data/models/Secondary_CarMake/Secondary_CarMake.md5
-          parameters:
-            endpoint: https://eu-central-1.linodeobjects.com
-        model_file: resnet18.caffemodel
-        mean_file: mean.ppm
-        label_file: labels.txt
-        precision: int8
-        int8_calib_file: cal_trt.bin
-        batch_size: 16
-        input:
-          object: yolov8n.Car
-          object_min_width: 64
-          object_min_height: 64
-          color_format: bgr
-        output:
-          layer_names: [ predictions/Softmax ]
-          attributes:
-            - name: car_make
-              threshold: 0.51
-    # Car Type classifier
-    - element: nvinfer@classifier
-      name: Secondary_VehicleTypes
-      model:
-        format: caffe
-        remote:
-          url: s3://savant-data/models/Secondary_VehicleTypes/Secondary_VehicleTypes.zip
-          checksum_url: s3://savant-data/models/Secondary_VehicleTypes/Secondary_VehicleTypes.md5
-          parameters:
-            endpoint: https://eu-central-1.linodeobjects.com
-        model_file: resnet18.caffemodel
-        mean_file: mean.ppm
-        label_file: labels.txt
-        precision: int8
-        int8_calib_file: cal_trt.bin
-        batch_size: 16
-        input:
-          object: yolov8n.Car
-          object_min_width: 64
-          object_min_height: 64
-          color_format: bgr
-        output:
-          layer_names: [ predictions/Softmax ]
-          attributes:
-            - name: car_type
-              threshold: 0.51
+            - name: car_model_logits
+              internal: true
+
+    # Smooths mm_model's per-car model-head logits over a rolling window (per track id)
+    # and classifies from the averaged vector, so the reported model is stable.
+    - element: pyfunc
+      module: traffic_analizer.model_logit_smoothing
+      class_name: ModelLogitSmoothing
+      kwargs:
+        history_length: 12
+        threshold: 0.02
+        labels_path: ${oc.env:MODEL_PATH}/mm_classifier/labels2.txt
+        logits_attr: car_model_logits
+        target_label: ${parameters.detected_object.label}
+
       # regular pyfunc unit definition
     - element: pyfunc
       module: traffic_analizer.line_crossing

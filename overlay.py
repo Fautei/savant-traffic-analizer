@@ -30,7 +30,7 @@ class Overlay(NvDsDrawFunc):
         if object_meta.label == 'lpd':
 
             # drawing a licence plate instead of the label or empty label
-            attr_meta = object_meta.get_attr_meta('LPRNet', 'lpr')
+            attr_meta = object_meta.get_attr_meta('lpr', 'lpr')
             if attr_meta is not None:
                 new_label_format = [str(attr_meta.value)]
             else:
@@ -65,13 +65,13 @@ class Overlay(NvDsDrawFunc):
             else:
                 new_label_format += ['']
 
-            attr_meta = object_meta.get_attr_meta('Secondary_CarMake', 'car_make')
+            attr_meta = object_meta.get_attr_meta('mm_classifier', 'car_make')
             if attr_meta is not None:
                 new_label_format += [str(attr_meta.value)]
             else:
                 new_label_format += ['']
 
-            attr_meta = object_meta.get_attr_meta('Secondary_VehicleTypes', 'car_type')
+            attr_meta = object_meta.get_attr_meta('mm_model', 'car_model')
             if attr_meta is not None:
                 new_label_format += [str(attr_meta.value)]
             else:
