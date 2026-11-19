@@ -184,52 +184,15 @@ pipeline:
           attributes:
             - name: lpr
 
-    # Car Make (brand) classifier - custom multi-head make/model model (timm ResNeSt).
-    # Model dir: ${oc.env:MODEL_PATH}/mm_classifier.
-    # The source model.onnx has two outputs (output_1=1026 make+model, output_2=116 brand);
-    # make_model.onnx is a single-output export keeping only the brand head (output_2),
-    # so it can be used as a plain Classification Unit with DeepStream-native softmax/argmax.
-    # - element: nvinfer@classifier
-    #   name: mm_classifier
-    #   model:
-    #     format: onnx
-    #     local_path: ${oc.env:MODEL_PATH}/mm_classifier
-    #     model_file: make_model.onnx
-    #     label_file: labels.txt
-    #     batch_size: 1
-    #     precision: fp16
-    #     input:
-    #       object: yolov8n.Car
-    #       layer_name: input
-    #       shape: [3, 448, 448]
-    #       maintain_aspect_ratio: false
-    #       symmetric_padding: false
-    #       # Albumentations A.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]) + ToTensorV2 (x/255).
-    #       # DeepStream: net = scale_factor * (pixel - offsets), pixel in 0..255 RGB.
-    #       # offsets = mean*255; scale_factor = 1/(std*255) ~= 1/58.3 (single-scale ImageNet approx).
-    #       color_format: rgb
-    #       offsets: [123.675, 116.28, 103.53]
-    #       scale_factor: 0.017143
-    #       object_min_width: 224
-    #       object_min_height: 224
-    #     output:
-    #       layer_names: [output_2]
-    #       attributes:
-    #         - name: car_make
-    #           threshold: 0.2
 
-    # Car Model (make+model) classifier - same backbone, model head only.
-    # model_model.onnx is a single-output export keeping output_1 (1026 make+model logits).
-    # As an attribute_model + pass-through converter it emits raw logits per car
-    # (network-type=custom + output-tensor-meta=1); ModelLogitSmoothing then averages
-    # them per track id and produces the final car_model label.
-
+    # Car Model (make+model) classifier 
     - element: nvinfer@attribute_model
       name: mm_model
       model:
+        remote: 
+          url: https://drive.usercontent.google.com/download?id=1YyDBm7OOq4RLlsJGJPLYMjJkuLWYcxZz&export=download&authuser=0&confirm=t&uuid=51fc57af-7a53-48d1-99e0-ab82f6c1d4f9&at=AMrWOn2oXztL0ojuhQ3ZXYwWN5Ow%3A1795079047187
         format: onnx
-        local_path: ${oc.env:MODEL_PATH}/mm_classifier
-        model_file: model_model.onnx
+        model_file: model.onnx
         batch_size: 1
         precision: fp16
         input:
@@ -262,7 +225,7 @@ pipeline:
       kwargs:
         history_length: 12
         threshold: 0.02
-        labels_path: ${oc.env:MODEL_PATH}/mm_classifier/labels2.txt
+        labels_path: ${oc.env:MODEL_PATH}/mm_model/labels2.txt
         logits_attr: car_model_logits
         target_label: ${parameters.detected_object.label}
 
