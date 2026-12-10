@@ -10,6 +10,10 @@ This application suite demonstrates high-performance, GPU-accelerated traffic an
 
 ### 3. Traffic Metering
 
+### 4. Custom Vehicle Make-Model Recognition
+
+Unified deep learning model for simultaneous classification of vehicle make, model and type, optimized for deployment within the Savant framework using TensorRT.
+
 ![Traffic analisis](assets/traffic-analizer.webp)
 
 ## ✅ Supported Platforms
@@ -54,22 +58,6 @@ Access:
 - LL-HLS: `http://127.0.0.1:888/stream/video`
 - Grafana Dashboard: [http://127.0.0.1:3000](http://127.0.0.1:3000)  
   Login: `admin` / `admin`
-
----
-
-## 🔮 Future Plans
-
-Currently working on expanding the capabilities of the Traffic Analyzer suite. Upcoming enhancements include:
-
-- **Custom Vehicle Recognition Model**  
-  A unified deep learning model for simultaneous classification of:
-  - **Vehicle make**
-  - **Vehicle model**
-  - **Vehicle type**
-
-This model will be optimized for deployment within the Savant framework using TensorRT and will support fine-tuning on domain-specific datasets.
-
-Stay tuned for updates and community contribution opportunities!
 
 ---
 

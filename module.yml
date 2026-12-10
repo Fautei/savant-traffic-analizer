@@ -22,7 +22,7 @@ parameters:
             font_color: 'FFFFFFFF'  # White
             border_color: '00000000'  # transparent
             background_color: '000000FF'  # Black
-            font_scale: 0.5
+            font_scale: 1.5
             thickness: 1
             # Note that the label format for Primary_Detector.Car objects
             # is overriden on a per object basis:
@@ -123,66 +123,68 @@ pipeline:
 
     # add a proxy "vehicle" child object to each detected vehicle;
     # it is used as the input object for the LPD model
-    - element: pyfunc
-      module: traffic_analizer.create_vehicle_roi
-      class_name: CreateVehicleROI
+    # - element: pyfunc
+    #   module: traffic_analizer.create_vehicle_roi
+    #   class_name: CreateVehicleROI
 
     # LPD https://catalog.ngc.nvidia.com/orgs/nvidia/teams/tao/models/lpdnet
-    - element: nvinfer@detector
-      name: lpd
-      model:
-        remote:
-          url: s3://savant-data/models/lpdnet/lpdnet_pruned_v2.3.1.zip
-          checksum_url: s3://savant-data/models/lpdnet/lpdnet_pruned_v2.3.1.md5
-          parameters:
-            endpoint: https://eu-central-1.linodeobjects.com
-        model_file: LPDNet_usa_pruned_tao5.onnx
-        batch_size: 16
-        input:
-          object: ${parameters.vehicle_roi.element_name}.${parameters.vehicle_roi.label}
-          layer_name: input_1:0
-          shape: [3, 480, 640]
-          scale_factor: 0.0039215697906911373
-        output:
-          num_detected_classes: 1
-          layer_names: [output_cov/Sigmoid:0, output_bbox/BiasAdd:0]
-          objects:
-            - class_id: 0
-              label: lpd
-              selector:
-                kwargs:
-                  confidence_threshold: 0.1
-                  nms_iou_threshold: 0.5
-                  min_width: 24
-                  min_height: 16
+    # - element: nvinfer@detector
+    #   name: lpd
+    #   model:
+    #     remote:
+    #       url: s3://savant-data/models/lpdnet/lpdnet_pruned_v2.3.1.zip
+    #       checksum_url: s3://savant-data/models/lpdnet/lpdnet_pruned_v2.3.1.md5
+    #       parameters:
+    #         endpoint: https://eu-central-1.linodeobjects.com
+    #     model_file: LPDNet_usa_pruned_tao5.onnx
+    #     batch_size: 16
+    #     input:
+    #       object: ${parameters.vehicle_roi.element_name}.${parameters.vehicle_roi.label}
+    #       layer_name: input_1:0
+    #       shape: [3, 480, 640]
+    #       scale_factor: 0.0039215697906911373
+    #     output:
+    #       num_detected_classes: 1
+    #       layer_names: [output_cov/Sigmoid:0, output_bbox/BiasAdd:0]
+    #       objects:
+    #         - class_id: 0
+    #           label: lpd
+    #           selector:
+    #             kwargs:
+    #               confidence_threshold: 0.1
+    #               nms_iou_threshold: 0.5
+    #               min_width: 24
+    #               min_height: 16
 
     # OCR
-    - element: nvinfer@attribute_model
-      name: lpr
-      model:
-        remote:
-          url: s3://savant-data/models/nvidia_ocrnet/ocrnet-vit.zip
-          checksum_url: s3://savant-data/models/nvidia_ocrnet/ocrnet-vit.md5
-          parameters:
-            endpoint: https://eu-central-1.linodeobjects.com
-        format: onnx
-        model_file: ocrnet-vit.onnx
-        batch_size: 16
-        input:
-          object: lpd.lpd
-          shape: [1, 64, 200]
-          color_format: gray
-          scale_factor: 0.00784313
-          offsets: [127.5]
-        output:
-          layer_names: [output_id, output_prob]
-          converter:
-            module: traffic_analizer.ocrnet_converter
-            class_name: OCRNetVITOutputConverter
-            kwargs:
-              confidence_threshold: 0.1
-          attributes:
-            - name: lpr
+    # - element: nvinfer@attribute_model
+    #   name: lpr
+    #   model:
+    #     remote:
+    #       url: s3://savant-data/models/nvidia_ocrnet/ocrnet-vit.zip
+    #       checksum_url: s3://savant-data/models/nvidia_ocrnet/ocrnet-vit.md5
+    #       parameters:
+    #         endpoint: https://eu-central-1.linodeobjects.com
+    #     format: onnx
+    #     model_file: ocrnet-vit.onnx
+    #     batch_size: 16
+    #     input:
+    #       object: lpd.lpd
+    #       shape: [1, 64, 200]
+    #       color_format: gray
+    #       scale_factor: 0.00784313
+    #       offsets: [127.5]
+    #     output:
+    #       layer_names: [output_id, output_prob]
+    #       converter:
+    #         module: traffic_analizer.ocrnet_converter
+    #         class_name: OCRNetVITOutputConverter
+    #         kwargs:
+    #           confidence_threshold: 0.1
+    #       attributes:
+    #         - name: lpr
+
+
 
 
     # Car Model (make+model) classifier 
