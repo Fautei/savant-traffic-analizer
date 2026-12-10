@@ -14,7 +14,7 @@ This application suite demonstrates high-performance, GPU-accelerated traffic an
 
 Unified deep learning model for simultaneous classification of vehicle make, model and type, optimized for deployment within the Savant framework using TensorRT.
 
-![Traffic analisis](assets/traffic-analizer.webp)
+![Traffic analisis](assets/traffic-analyzer.webp)
 
 ## ✅ Supported Platforms
 
